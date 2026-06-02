@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Spotify Desktop — Ultimate Edition</title>
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
+    />
+    <link rel="stylesheet" href="index.css" />
+    <link
+      rel="icon"
+      type="image/png"
+      href="/favicon/favicon-96x96.png"
+      sizes="96x96"
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon/favicon.svg" />
+    <link rel="shortcut icon" href="/favicon/favicon.ico" />
+    <link
+      rel="apple-touch-icon"
+      sizes="180x180"
+      href="/favicon/apple-touch-icon.png"
+    />
+    <link rel="manifest" href="/favicon/site.webmanifest" />
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+  </head>
+  <body>
+    <aside class="sidebar">
+      <div class="nav-card">
+        <div class="nav-item active" id="nav-home">
+          <i class="fa-solid fa-house"></i> <span>Главная</span>
+        </div>
+        <div class="nav-item" id="nav-search-btn">
+          <i class="fa-solid fa-magnifying-glass"></i> <span>Поиск</span>
+        </div>
+      </div>
+      <div class="library">
+        <div class="nav-item">
+          <i class="fa-solid fa-layer-group"></i> <span>Моя медиатека</span>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main-view">
+      <div class="search-bar-container">
+        <div class="search-input-wrapper">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input
+            type="text"
+            id="search-input"
+            placeholder="Что хочешь послушать?"
+          />
+        </div>
+      </div>
+
+      <div id="main-content-area">
+        <!-- Шапка плейлиста -->
+        <header class="playlist-header" id="playlist-header">
+          <div class="header-cover"><i class="fa-solid fa-heart"></i></div>
+          <div class="header-info">
+            <h2>Плейлист</h2>
+            <h1>Любимые треки</h1>
+            <p>Киюша • <span id="track-count-text">7 треков</span></p>
+          </div>
+        </header>
+
+        <section class="tracks-section">
+          <div class="table-header">
+            <div>#</div>
+            <div>Название</div>
+            <div class="tl-album">Альбом</div>
+            <div class="tl-date">Дата добавления</div>
+            <div><i class="fa-regular fa-clock"></i></div>
+          </div>
+          <div id="track-list-root"></div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="player-bar">
+      <div class="p-info" id="p-info">
+        <img id="p-img" src="" alt="" />
+        <div class="track-name-wrap">
+          <span id="p-name" class="name"></span>
+          <span id="p-artist" class="artist"></span>
+        </div>
+      </div>
+
+      <div class="p-controls">
+        <div class="p-btns">
+          <button id="shuffle-btn" class="btn-toggle">
+            <i class="fa-solid fa-shuffle"></i>
+          </button>
+          <button id="prev-btn">
+            <i class="fa-solid fa-backward-step"></i>
+          </button>
+          <button class="btn-play-pause" id="play-pause">
+            <i class="fa-solid fa-play"></i>
+          </button>
+          <button id="next-btn">
+            <i class="fa-solid fa-forward-step"></i>
+          </button>
+          <button id="repeat-btn" class="btn-toggle">
+            <i class="fa-solid fa-repeat"></i>
+          </button>
+        </div>
+        <div class="p-progress">
+          <span id="time-cur">0:00</span>
+          <input
+            type="range"
+            id="seek-slider"
+            value="0"
+            step="0.1"
+            style="flex-grow: 1"
+          />
+          <span id="time-total">0:00</span>
+        </div>
+      </div>
+
+      <div class="p-right">
+        <div class="volume-box">
+          <i
+            class="fa-solid fa-volume-high"
+            style="color: var(--text-sub); font-size: 14px"
+          ></i>
+          <input
+            type="range"
+            id="vol-slider"
+            min="0"
+            max="100"
+            value="70"
+            style="width: 100px"
+          />
+        </div>
+      </div>
+    </footer>
+
+    <script>
+      class SpotifyApp {
+        constructor(myPlaylist, globalDatabase) {
+          this.myPlaylist = myPlaylist;
+          this.globalDatabase = globalDatabase;
+          this.currentPlayingList = [...this.myPlaylist];
+
+          this.audio = new Audio();
+          this.currentTrack = null;
+          this.isPlaying = false;
+
+          // Вставьте сюда ваш актуальный Client ID, найденный в Network tab
+          this.scClientId = "i53MAi5VcJrq7u38ZL1SOZtDi17ds1A0";
+
+          this.root = document.getElementById("track-list-root");
+          this.searchInput = document.getElementById("search-input");
+          this.playBtn = document.getElementById("play-pause");
+
+          this.init();
+        }
+
+        init() {
+          this.render(this.myPlaylist);
+          this.setupListeners();
+          this.audio.volume = 0.7;
+        }
+
+        render(list) {
+          // 1. Очистка контейнера самым быстрым и современным способом
+          this.root.replaceChildren();
+
+          // 2. Обработка пустого списка
+          if (!list || list.length === 0) {
+            const emptyMsg = document.createElement("div");
+            emptyMsg.style.padding = "20px";
+            emptyMsg.style.color = "var(--text-sub)";
+            emptyMsg.textContent = "Ничего не найдено";
+            this.root.appendChild(emptyMsg);
+            return;
+          }
+
+          // 3. Создание строк треков
+          list.forEach((track, index) => {
+            const row = document.createElement("div");
+            row.className = "track-row";
+
+            // Подсветка активного трека (по ID или названию)
+            if (
+              this.currentTrack &&
+              (this.currentTrack.id === track.id ||
+                this.currentTrack.title === track.title)
+            ) {
+              row.classList.add("active");
+            }
+
+            // Ячейка №1: Порядковый номер
+            const indexCell = document.createElement("div");
+            indexCell.style.color = "var(--text-sub)";
+            indexCell.textContent = index + 1;
+
+            // Ячейка №2: Инфо (Картинка + Названия)
+            const infoCell = document.createElement("div");
+            infoCell.className = "track-info-cell";
+
+            const img = document.createElement("img");
+            img.src = track.img;
+            img.alt = "";
+            // Вместо атрибута onerror используем слушатель события
+            img.addEventListener("error", () => {
+              img.src = "https://via.placeholder.com/40?text=SC";
+            });
+
+            const nameWrap = document.createElement("div");
+            nameWrap.className = "track-name-wrap";
+
+            const nameSpan = document.createElement("span");
+            nameSpan.className = "name";
+            nameSpan.textContent = track.title;
+
+            const artistSpan = document.createElement("span");
+            artistSpan.className = "artist";
+            artistSpan.textContent = track.artist;
+
+            nameWrap.append(nameSpan, artistSpan);
+            infoCell.append(img, nameWrap);
+
+            // Ячейка №3: Альбом
+            const albumCell = document.createElement("div");
+            albumCell.style.color = "var(--text-sub)";
+            albumCell.textContent = track.album || "SoundCloud";
+
+            // Ячейка №4: Дата (заглушка)
+            const dateCell = document.createElement("div");
+            dateCell.style.color = "var(--text-sub)";
+            dateCell.textContent = "—";
+
+            // Ячейка №5: Длительность
+            const durationCell = document.createElement("div");
+            durationCell.style.color = "var(--text-sub)";
+            durationCell.textContent = track.duration;
+
+            // Собираем всё в строку
+            row.append(indexCell, infoCell, albumCell, dateCell, durationCell);
+
+            // Событие клика
+            row.onclick = () => this.playTrack(track, list);
+
+            this.root.appendChild(row);
+          });
+        }
+
+        // Поиск через публичное API v2 (с использованием прокси для обхода CORS)
+        async searchSoundCloud(query) {
+          try {
+            // Используем прокси, так как SoundCloud блокирует запросы с браузеров (CORS)
+            const proxy = "https://corsproxy.io/?";
+            const url = `${proxy}https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(query)}&client_id=${this.scClientId}&limit=20`;
+
+            const response = await fetch(url);
+            const data = await response.json();
+
+            // Обработка данных на основе твоего JSON
+            return data.collection.map((t) => {
+              // Исправляем качество картинки или берем аватар автора, если обложки нет
+              let trackImg =
+                t.artwork_url ||
+                t.user.avatar_url ||
+                "https://via.placeholder.com/150";
+              trackImg = trackImg.replace("-large", "-t500x500");
+
+              return {
+                id: t.id,
+                title: t.title,
+                artist: t.user.username, // Берем из вложенного объекта user
+                album: t.genre || "SoundCloud", // В SC нет понятия альбома, берем жанр
+                duration: this.formatTime(t.duration / 1000), // Длительность из мс в секунды
+                img: trackImg,
+                // Ссылка-редирект на поток. ВАЖНО: работает только с живым client_id
+                file: `https://api.soundcloud.com/tracks/${t.id}/stream?client_id=${this.scClientId}`,
+                isSC: true,
+              };
+            });
+          } catch (err) {
+            console.error("Ошибка при поиске в SoundCloud:", err);
+            return [];
+          }
+        }
+
+        setupListeners() {
+          this.playBtn.onclick = () => this.togglePlayback();
+          document.getElementById("next-btn").onclick = () => this.next();
+          document.getElementById("prev-btn").onclick = () => this.prev();
+
+          let timeout = null;
+          this.searchInput.oninput = (e) => {
+            clearTimeout(timeout);
+            const query = e.target.value.trim();
+
+            if (query === "") {
+              document.getElementById("playlist-header").style.display = "flex";
+              this.render(this.myPlaylist);
+              return;
+            }
+
+            timeout = setTimeout(async () => {
+              // Локальный поиск
+              const localFiltered = this.myPlaylist.filter(
+                (t) =>
+                  t.title.toLowerCase().includes(query.toLowerCase()) ||
+                  t.artist.toLowerCase().includes(query.toLowerCase()),
+              );
+
+              // Поиск в SC
+              const scResults = await this.searchSoundCloud(query);
+
+              document.getElementById("playlist-header").style.display = "none";
+              this.render([...localFiltered, ...scResults]);
+            }, 600);
+          };
+
+          this.audio.ontimeupdate = () => {
+            const slider = document.getElementById("seek-slider");
+            if (!isNaN(this.audio.duration)) {
+              slider.value =
+                (this.audio.currentTime / this.audio.duration) * 100;
+              document.getElementById("time-cur").textContent = this.formatTime(
+                this.audio.currentTime,
+              );
+              document.getElementById("time-total").textContent =
+                this.formatTime(this.audio.duration);
+            }
+          };
+
+          this.audio.onended = () => this.next();
+
+          document.getElementById("seek-slider").oninput = (e) => {
+            if (this.audio.duration) {
+              this.audio.currentTime =
+                (e.target.value / 100) * this.audio.duration;
+            }
+          };
+
+          document.getElementById("vol-slider").oninput = (e) => {
+            this.audio.volume = e.target.value / 100;
+          };
+        }
+
+        async playTrack(track, fromList) {
+          this.currentPlayingList = fromList;
+          this.currentTrack = track;
+
+          try {
+            let finalUrl = track.file;
+
+            if (track.isSC) {
+              // 1. Сначала пробуем найти обычный MP3 (progressive)
+              let streamInfo = track.media.find(
+                (m) => m.format.protocol === "progressive",
+              );
+              let isHls = false;
+
+              // 2. Если MP3 нет, берем HLS (он есть всегда)
+              if (!streamInfo) {
+                streamInfo = track.media.find(
+                  (m) => m.format.protocol === "hls",
+                );
+                isHls = true;
+              }
+
+              if (!streamInfo) throw new Error("Формат не поддерживается");
+
+              // 3. Получаем временную ссылку на поток (тот самый JSON с url)
+              const apiUrl = `${this.proxy}${encodeURIComponent(`${streamInfo.url}?client_id=${this.scClientId}`)}`;
+              const res = await fetch(apiUrl);
+              const data = await res.json();
+              finalUrl = data.url;
+
+              // 4. Если это HLS (.m3u8), запускаем спец. плеер
+              if (isHls) {
+                if (Hls.isSupported()) {
+                  if (this.hls) this.hls.destroy(); // Удаляем старый поток
+                  this.hls = new Hls();
+                  this.hls.loadSource(finalUrl);
+                  this.hls.attachMedia(this.audio);
+                } else if (
+                  this.audio.canPlayType("application/vnd.apple.mpegurl")
+                ) {
+                  // Для Safari (он умеет HLS нативно)
+                  this.audio.src = finalUrl;
+                }
+              } else {
+                // Если это обычный MP3
+                if (this.hls) {
+                  this.hls.destroy();
+                  this.hls = null;
+                }
+                this.audio.src = finalUrl;
+              }
+            } else {
+              // Для локальных файлов
+              if (this.hls) {
+                this.hls.destroy();
+                this.hls = null;
+              }
+              this.audio.src = finalUrl;
+            }
+
+            this.audio
+              .play()
+              .then(() => {
+                this.isPlaying = true;
+                this.updateUI();
+              })
+              .catch((err) => console.error("Ошибка старта:", err));
+          } catch (e) {
+            console.error("Ошибка воспроизведения:", e);
+            alert(
+              "SoundCloud заблокировал доступ к этому треку или формат не поддерживается.",
+            );
+          }
+        }
+
+        togglePlayback() {
+          if (!this.currentTrack) return;
+          if (this.isPlaying) {
+            this.audio.pause();
+          } else {
+            this.audio.play();
+          }
+          this.isPlaying = !this.isPlaying;
+          this.updateUI();
+        }
+
+        next() {
+          let index = this.currentPlayingList.findIndex(
+            (t) => t.id === this.currentTrack.id,
+          );
+          index = (index + 1) % this.currentPlayingList.length;
+          this.playTrack(
+            this.currentPlayingList[index],
+            this.currentPlayingList,
+          );
+        }
+
+        prev() {
+          let index = this.currentPlayingList.findIndex(
+            (t) => t.id === this.currentTrack.id,
+          );
+          index =
+            (index - 1 + this.currentPlayingList.length) %
+            this.currentPlayingList.length;
+          this.playTrack(
+            this.currentPlayingList[index],
+            this.currentPlayingList,
+          );
+        }
+
+        updateUI() {
+          this.playBtn.innerHTML = this.isPlaying
+            ? '<i class="fa-solid fa-pause"></i>'
+            : '<i class="fa-solid fa-play"></i>';
+          document.getElementById("p-info").classList.add("active");
+          document.getElementById("p-img").src = this.currentTrack.img;
+          document.getElementById("p-name").textContent =
+            this.currentTrack.title;
+          document.getElementById("p-artist").textContent =
+            this.currentTrack.artist;
+
+          // Обновляем подсветку в списке
+          const rows = document.querySelectorAll(".track-row");
+          rows.forEach((r) => r.classList.remove("active"));
+          // (Логика поиска активной строки по названию, т.к. ID могут дублироваться)
+          const activeRow = Array.from(rows).find(
+            (r) =>
+              r.querySelector(".name").textContent === this.currentTrack.title,
+          );
+          if (activeRow) activeRow.classList.add("active");
+        }
+
+        formatTime(s) {
+          if (!s || isNaN(s)) return "0:00";
+          const m = Math.floor(s / 60);
+          const sec = Math.floor(s % 60);
+          return `${m}:${sec < 10 ? "0" : ""}${sec}`;
+        }
+      }
+
+      // Данные
+      async function startApp() {
+        try {
+          // Загружаем файл playlist.json
+          const response = await fetch("./playlist.json");
+
+          if (!response.ok) {
+            throw new Error(
+              "Не удалось загрузить playlist.json. Проверьте путь к файлу.",
+            );
+          }
+
+          const myPlaylist = await response.json();
+          const globalDatabase = [...myPlaylist];
+
+          // Запускаем приложение и передаем данные
+          new SpotifyApp(myPlaylist, globalDatabase);
+        } catch (error) {
+          console.error("Ошибка при инициализации:", error);
+          // Если файл не нашелся, можно запустить с пустым списком, чтобы не было белого экрана
+          new SpotifyApp([], []);
+        }
+      }
+
+      document.addEventListener("DOMContentLoaded", startApp);
+    </script>
+  </body>
+</html>

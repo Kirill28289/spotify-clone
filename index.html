@@ -147,12 +147,20 @@
           this.currentTrack = null;
           this.isPlaying = false;
 
-          // Вставьте сюда ваш актуальный Client ID, найденный в Network tab
+          // Состояния для новых кнопок
+          this.isShuffle = false;
+          this.isRepeat = false;
+
           this.scClientId = "i53MAi5VcJrq7u38ZL1SOZtDi17ds1A0";
+          this.proxy = "https://corsproxy.io/?"; // Прокси для SC
 
           this.root = document.getElementById("track-list-root");
           this.searchInput = document.getElementById("search-input");
           this.playBtn = document.getElementById("play-pause");
+
+          // Кнопки управления
+          this.shuffleBtn = document.getElementById("shuffle-btn");
+          this.repeatBtn = document.getElementById("repeat-btn");
 
           this.init();
         }
@@ -164,10 +172,8 @@
         }
 
         render(list) {
-          // 1. Очистка контейнера самым быстрым и современным способом
           this.root.replaceChildren();
 
-          // 2. Обработка пустого списка
           if (!list || list.length === 0) {
             const emptyMsg = document.createElement("div");
             emptyMsg.style.padding = "20px";
@@ -177,12 +183,11 @@
             return;
           }
 
-          // 3. Создание строк треков
           list.forEach((track, index) => {
             const row = document.createElement("div");
+
             row.className = "track-row";
 
-            // Подсветка активного трека (по ID или названию)
             if (
               this.currentTrack &&
               (this.currentTrack.id === track.id ||
@@ -191,19 +196,16 @@
               row.classList.add("active");
             }
 
-            // Ячейка №1: Порядковый номер
             const indexCell = document.createElement("div");
             indexCell.style.color = "var(--text-sub)";
             indexCell.textContent = index + 1;
 
-            // Ячейка №2: Инфо (Картинка + Названия)
             const infoCell = document.createElement("div");
             infoCell.className = "track-info-cell";
 
             const img = document.createElement("img");
             img.src = track.img;
-            img.alt = "";
-            // Вместо атрибута onerror используем слушатель события
+
             img.addEventListener("error", () => {
               img.src = "https://via.placeholder.com/40?text=SC";
             });
@@ -222,64 +224,53 @@
             nameWrap.append(nameSpan, artistSpan);
             infoCell.append(img, nameWrap);
 
-            // Ячейка №3: Альбом
             const albumCell = document.createElement("div");
+            albumCell.className = "tl-album"; // Добавил класс для соответствия CSS
             albumCell.style.color = "var(--text-sub)";
             albumCell.textContent = track.album || "SoundCloud";
 
-            // Ячейка №4: Дата (заглушка)
             const dateCell = document.createElement("div");
+            dateCell.className = "tl-date";
             dateCell.style.color = "var(--text-sub)";
             dateCell.textContent = "—";
 
-            // Ячейка №5: Длительность
             const durationCell = document.createElement("div");
             durationCell.style.color = "var(--text-sub)";
             durationCell.textContent = track.duration;
 
-            // Собираем всё в строку
             row.append(indexCell, infoCell, albumCell, dateCell, durationCell);
 
-            // Событие клика
             row.onclick = () => this.playTrack(track, list);
 
             this.root.appendChild(row);
           });
         }
 
-        // Поиск через публичное API v2 (с использованием прокси для обхода CORS)
         async searchSoundCloud(query) {
           try {
-            // Используем прокси, так как SoundCloud блокирует запросы с браузеров (CORS)
-            const proxy = "https://corsproxy.io/?";
-            const url = `${proxy}https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(query)}&client_id=${this.scClientId}&limit=20`;
-
+            const url = `${this.proxy}${encodeURIComponent(`https://api-v2.soundcloud.com/search/tracks?q=${query}&client_id=${this.scClientId}&limit=20`)}`;
             const response = await fetch(url);
             const data = await response.json();
 
-            // Обработка данных на основе твоего JSON
             return data.collection.map((t) => {
-              // Исправляем качество картинки или берем аватар автора, если обложки нет
               let trackImg =
                 t.artwork_url ||
                 t.user.avatar_url ||
                 "https://via.placeholder.com/150";
               trackImg = trackImg.replace("-large", "-t500x500");
-
               return {
                 id: t.id,
                 title: t.title,
-                artist: t.user.username, // Берем из вложенного объекта user
-                album: t.genre || "SoundCloud", // В SC нет понятия альбома, берем жанр
-                duration: this.formatTime(t.duration / 1000), // Длительность из мс в секунды
+                artist: t.user.username,
+                album: t.genre || "SoundCloud",
+                duration: this.formatTime(t.duration / 1000),
                 img: trackImg,
-                // Ссылка-редирект на поток. ВАЖНО: работает только с живым client_id
-                file: `https://api.soundcloud.com/tracks/${t.id}/stream?client_id=${this.scClientId}`,
+                media: t.media.transcodings, // сохраняем для playTrack
                 isSC: true,
               };
             });
           } catch (err) {
-            console.error("Ошибка при поиске в SoundCloud:", err);
+            console.error("Ошибка SoundCloud:", err);
             return [];
           }
         }
@@ -288,6 +279,21 @@
           this.playBtn.onclick = () => this.togglePlayback();
           document.getElementById("next-btn").onclick = () => this.next();
           document.getElementById("prev-btn").onclick = () => this.prev();
+
+          // Логика кнопки SHUFFLE
+          this.shuffleBtn.onclick = () => {
+            this.isShuffle = !this.isShuffle;
+            this.shuffleBtn.classList.toggle("active", this.isShuffle);
+            // Spotify-стиль: подсвечиваем кнопку зеленым, если активно
+            this.shuffleBtn.style.color = this.isShuffle ? "#1db954" : "";
+          };
+
+          // Логика кнопки REPEAT
+          this.repeatBtn.onclick = () => {
+            this.isRepeat = !this.isRepeat;
+            this.repeatBtn.classList.toggle("active", this.isRepeat);
+            this.repeatBtn.style.color = this.isRepeat ? "#1db954" : "";
+          };
 
           let timeout = null;
           this.searchInput.oninput = (e) => {
@@ -301,14 +307,12 @@
             }
 
             timeout = setTimeout(async () => {
-              // Локальный поиск
               const localFiltered = this.myPlaylist.filter(
                 (t) =>
                   t.title.toLowerCase().includes(query.toLowerCase()) ||
                   t.artist.toLowerCase().includes(query.toLowerCase()),
               );
 
-              // Поиск в SC
               const scResults = await this.searchSoundCloud(query);
 
               document.getElementById("playlist-header").style.display = "none";
@@ -329,7 +333,15 @@
             }
           };
 
-          this.audio.onended = () => this.next();
+          // Изменено: логика окончания трека с учетом Repeat
+          this.audio.onended = () => {
+            if (this.isRepeat) {
+              this.audio.currentTime = 0;
+              this.audio.play();
+            } else {
+              this.next();
+            }
+          };
 
           document.getElementById("seek-slider").oninput = (e) => {
             if (this.audio.duration) {
@@ -351,104 +363,97 @@
             let finalUrl = track.file;
 
             if (track.isSC) {
-              // 1. Сначала пробуем найти обычный MP3 (progressive)
-              let streamInfo = track.media.find(
-                (m) => m.format.protocol === "progressive",
-              );
-              let isHls = false;
+              let streamInfo =
+                track.media.find((m) => m.format.protocol === "progressive") ||
+                track.media.find((m) => m.format.protocol === "hls");
+              const isHls = streamInfo.format.protocol === "hls";
 
-              // 2. Если MP3 нет, берем HLS (он есть всегда)
-              if (!streamInfo) {
-                streamInfo = track.media.find(
-                  (m) => m.format.protocol === "hls",
-                );
-                isHls = true;
-              }
-
-              if (!streamInfo) throw new Error("Формат не поддерживается");
-
-              // 3. Получаем временную ссылку на поток (тот самый JSON с url)
               const apiUrl = `${this.proxy}${encodeURIComponent(`${streamInfo.url}?client_id=${this.scClientId}`)}`;
               const res = await fetch(apiUrl);
               const data = await res.json();
               finalUrl = data.url;
 
-              // 4. Если это HLS (.m3u8), запускаем спец. плеер
-              if (isHls) {
-                if (Hls.isSupported()) {
-                  if (this.hls) this.hls.destroy(); // Удаляем старый поток
-                  this.hls = new Hls();
-                  this.hls.loadSource(finalUrl);
-                  this.hls.attachMedia(this.audio);
-                } else if (
-                  this.audio.canPlayType("application/vnd.apple.mpegurl")
-                ) {
-                  // Для Safari (он умеет HLS нативно)
-                  this.audio.src = finalUrl;
-                }
+              if (isHls && Hls.isSupported()) {
+                if (this.hls) this.hls.destroy();
+                this.hls = new Hls();
+                this.hls.loadSource(finalUrl);
+                this.hls.attachMedia(this.audio);
               } else {
-                // Если это обычный MP3
-                if (this.hls) {
-                  this.hls.destroy();
-                  this.hls = null;
-                }
+                if (this.hls) this.hls.destroy();
                 this.audio.src = finalUrl;
               }
             } else {
-              // Для локальных файлов
-              if (this.hls) {
-                this.hls.destroy();
-                this.hls = null;
-              }
+              if (this.hls) this.hls.destroy();
               this.audio.src = finalUrl;
             }
 
-            this.audio
-              .play()
-              .then(() => {
-                this.isPlaying = true;
-                this.updateUI();
-              })
-              .catch((err) => console.error("Ошибка старта:", err));
+            this.audio.play().then(() => {
+              this.isPlaying = true;
+              this.updateUI();
+            });
           } catch (e) {
-            console.error("Ошибка воспроизведения:", e);
-            alert(
-              "SoundCloud заблокировал доступ к этому треку или формат не поддерживается.",
-            );
+            console.error("Playback error:", e);
           }
         }
 
         togglePlayback() {
           if (!this.currentTrack) return;
-          if (this.isPlaying) {
-            this.audio.pause();
-          } else {
-            this.audio.play();
-          }
+          if (this.isPlaying) this.audio.pause();
+          else this.audio.play();
           this.isPlaying = !this.isPlaying;
           this.updateUI();
         }
 
+        // Изменено: логика NEXT с учетом Shuffle
         next() {
-          let index = this.currentPlayingList.findIndex(
-            (t) => t.id === this.currentTrack.id,
-          );
-          index = (index + 1) % this.currentPlayingList.length;
+          if (!this.currentTrack || this.currentPlayingList.length === 0)
+            return;
+
+          let nextIndex;
+          if (this.isShuffle) {
+            // Выбираем случайный индекс, отличный от текущего (если в списке больше 1 трека)
+            do {
+              nextIndex = Math.floor(
+                Math.random() * this.currentPlayingList.length,
+              );
+            } while (
+              this.currentPlayingList.length > 1 &&
+              this.currentPlayingList[nextIndex].id === this.currentTrack.id
+            );
+          } else {
+            let currentIndex = this.currentPlayingList.findIndex(
+              (t) => t.id === this.currentTrack.id,
+            );
+            nextIndex = (currentIndex + 1) % this.currentPlayingList.length;
+          }
+
           this.playTrack(
-            this.currentPlayingList[index],
+            this.currentPlayingList[nextIndex],
             this.currentPlayingList,
           );
         }
 
+        // Изменено: логика PREV
         prev() {
-          let index = this.currentPlayingList.findIndex(
-            (t) => t.id === this.currentTrack.id,
-          );
-          index =
-            (index - 1 + this.currentPlayingList.length) %
-            this.currentPlayingList.length;
+          if (!this.currentTrack || this.currentPlayingList.length === 0)
+            return;
+
+          let prevIndex;
+          if (this.isShuffle) {
+            prevIndex = Math.floor(
+              Math.random() * this.currentPlayingList.length,
+            );
+          } else {
+            let currentIndex = this.currentPlayingList.findIndex(
+              (t) => t.id === this.currentTrack.id,
+            );
+            prevIndex =
+              (currentIndex - 1 + this.currentPlayingList.length) %
+              this.currentPlayingList.length;
+          }
+
           this.playTrack(
-            this.currentPlayingList[index],
+            this.currentPlayingList[prevIndex],
             this.currentPlayingList,
           );
         }
@@ -464,10 +469,9 @@
           document.getElementById("p-artist").textContent =
             this.currentTrack.artist;
 
-          // Обновляем подсветку в списке
           const rows = document.querySelectorAll(".track-row");
           rows.forEach((r) => r.classList.remove("active"));
-          // (Логика поиска активной строки по названию, т.к. ID могут дублироваться)
+
           const activeRow = Array.from(rows).find(
             (r) =>
               r.querySelector(".name").textContent === this.currentTrack.title,
@@ -483,6 +487,18 @@
         }
       }
 
+      async function startApp() {
+        try {
+          const response = await fetch("./playlist.json");
+          const myPlaylist = await response.json();
+          new SpotifyApp(myPlaylist, [...myPlaylist]);
+        } catch (error) {
+          console.error("Init error:", error);
+          new SpotifyApp([], []);
+        }
+      }
+
+      document.addEventListener("DOMContentLoaded", startApp);
       // Данные
       async function startApp() {
         try {
